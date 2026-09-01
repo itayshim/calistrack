@@ -380,10 +380,10 @@ export function compileManagedWorkout(
         notes: [
           prescription.notes,
           language === 'he' ? prescription.techniqueCueHe : prescription.techniqueCue,
-          prescription.rirMin !== undefined
-            ? `RIR ${prescription.rirMin}${prescription.rirMax !== undefined && prescription.rirMax !== prescription.rirMin ? `â€“${prescription.rirMax}` : ''}`
-            : prescription.rpe,
-        ].filter(Boolean).join(' Â· ') || undefined,
+        ].filter(Boolean).join(' · ') || undefined,
+        rirMin: prescription.rirMin,
+        rirMax: prescription.rirMax,
+        rpe: prescription.rpe,
         managedSectionKey: section.key,
         managedSectionKind: section.kind,
         managedRequiredForSuccess: section.requiredForSuccess && prescription.required,

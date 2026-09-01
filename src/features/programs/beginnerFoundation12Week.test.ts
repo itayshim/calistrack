@@ -56,7 +56,8 @@ describe('12-Week Beginner Foundation managed Program', () => {
       expect(template.skillWarmup?.length).toBeGreaterThan(0);
       expect(template.skillCooldown?.length).toBeGreaterThan(0);
       expect(template.exercises.every((item) => item.managedSectionKind !== 'warm_up' && item.managedSectionKind !== 'cool_down')).toBe(true);
-      expect(template.exercises.some((item) => item.notes?.includes('RIR'))).toBe(true);
+      expect(template.exercises.some((item) => item.rirMin === 1 && item.rirMax === 2)).toBe(true);
+      expect(template.exercises.every((item) => !(item.notes ?? '').includes('â€“'))).toBe(true);
     }
   });
 });

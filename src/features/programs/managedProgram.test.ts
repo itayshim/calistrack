@@ -101,8 +101,11 @@ describe('managed Program domain', () => {
     );
   });
   it('compiles to the existing runtime with immutable provenance and section identity', () => {
+    const authored = definition();
+    authored.weeks[0].workouts[0].sections[0].exercises[0].rirMin = 1;
+    authored.weeks[0].workouts[0].sections[0].exercises[0].rirMax = 2;
     const workout = compileManagedWorkout(
-      definition(),
+      authored,
       'week-1',
       'day-a',
       exercises,
@@ -115,7 +118,10 @@ describe('managed Program domain', () => {
       targetMax: 10,
       restSeconds: 90,
       managedSectionKey: 'main',
+      rirMin: 1,
+      rirMax: 2,
     });
+    expect(workout.exercises[0].notes ?? '').not.toContain('RIR');
     expect(workout.managedProgramLink).toEqual({
       programKey: 'beginner-foundation',
       version: 1,

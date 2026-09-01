@@ -53,6 +53,9 @@ export interface WorkoutExercise {
   minimumAddedWeightKg?: number;
   restSeconds: number;
   notes?: string;
+  rirMin?: number;
+  rirMax?: number;
+  rpe?: string;
   measurementType?: MeasurementType;
   skillRole?: string;
   skillSection?: 'warm-up' | 'work';

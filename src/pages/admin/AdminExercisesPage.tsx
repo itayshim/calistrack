@@ -16,21 +16,15 @@ import {
   loadExerciseMergeRedirects,
   type ExerciseMergeRedirect,
 } from '../../services/exerciseMerges';
+import {
+  isEffectivelyAvailableAdminExercise,
+  projectAdminExerciseCatalogue,
+  type AdminExerciseCatalogueItem,
+} from '../../features/exercises/adminExerciseCatalogue';
 
 type ExerciseLifecycleFilter = 'active' | 'draft' | 'merged' | 'all';
 
-interface AdminExercise {
-  id: string;
-  stable_key: string;
-  movement_family: string;
-  category: string;
-  difficulty: string;
-  is_published: boolean;
-  updated_at?: string;
-  source?: 'built-in' | 'global';
-  exercise_translations: Array<{ locale: string; name: string; description?: string; instructions: string[] }>;
-  exercise_media: Array<{ id: string; is_published: boolean }>;
-}
+type AdminExercise = AdminExerciseCatalogueItem;
 
 export function AdminExercisesPage() {
   const { t } = useI18n();
@@ -55,27 +49,7 @@ export function AdminExercisesPage() {
       .then(([globalItems, redirects]) => {
         installExerciseMergeRedirects(redirects);
         setMergeRedirects(redirects);
-        const byKey = new Map<string, AdminExercise>(
-          globalItems.map((item) => [item.stable_key, { ...item, source: 'global' as const }]),
-        );
-        builtInExercises.forEach((exercise) => {
-          const key = exercise.stableKey ?? exercise.id.replace(/^builtin-/, '');
-          if (!byKey.has(key)) byKey.set(key, {
-            id: `builtin:${key}`,
-            stable_key: key,
-            movement_family: exercise.movementFamily ?? exercise.category,
-            category: exercise.category,
-            difficulty: exercise.difficulty,
-            is_published: false,
-            source: 'built-in',
-            exercise_translations: [
-              { locale: 'en', name: exercise.nameEn, description: exercise.description, instructions: exercise.instructions },
-              { locale: 'he', name: exercise.nameHe, description: exercise.descriptionHe, instructions: exercise.instructionsHe ?? [] },
-            ],
-            exercise_media: [],
-          });
-        });
-        setItems([...byKey.values()]);
+        setItems(projectAdminExerciseCatalogue(globalItems, builtInExercises));
       })
       .catch(() => setError(t('unableToLoadExercises')));
   }, [t]);
@@ -96,7 +70,7 @@ export function AdminExercisesPage() {
   })), [items, mergeRedirects, visualRevision]);
   const catalogueItems = useMemo(
     () => classifiedItems.filter(({ item, mergeRedirect }) =>
-      !mergeRedirect && (item.is_published || item.source === 'built-in')),
+      !mergeRedirect && isEffectivelyAvailableAdminExercise(item)),
     [classifiedItems],
   );
   const visualCounts = useMemo(() => catalogueItems.reduce((counts, { visualSource }) => {
@@ -111,7 +85,7 @@ export function AdminExercisesPage() {
     const lifecycleMatches = status === 'all'
       || (status === 'merged' ? Boolean(mergeRedirect)
         : status === 'draft' ? !mergeRedirect && !item.is_published && item.source !== 'built-in'
-          : !mergeRedirect && (item.is_published || item.source === 'built-in'));
+          : !mergeRedirect && isEffectivelyAvailableAdminExercise(item));
     return lifecycleMatches
       && `${item.stable_key} ${names}`.toLowerCase().includes(query.toLowerCase())
       && (category === 'all' || item.category === category)
@@ -161,9 +135,9 @@ export function AdminExercisesPage() {
             : undefined;
           const targetName = target?.exercise_translations.find((translation) => translation.locale === 'en')?.name ?? mergeRedirect?.targetStableKey;
           return <article key={item.id} className="card touch-manipulation">
-            <div className="flex items-start justify-between gap-3"><div><Link to={`/admin/exercises/${item.id}/edit`}><h2 className="text-xl font-black" dir="auto">{en?.name ?? item.stable_key}</h2></Link><p dir="auto" className="text-slate-400">{he?.name ?? t('missingHebrewName')}</p></div><span className="chip">{mergeRedirect ? t('merged') : item.is_published ? t('published') : t('draft')}</span></div>
+            <div className="flex items-start justify-between gap-3"><div><Link to={`/admin/exercises/${item.id}/edit`}><h2 className="text-xl font-black" dir="auto">{en?.name ?? item.stable_key}</h2></Link><p dir="auto" className="text-slate-400">{he?.name ?? t('missingHebrewName')}</p></div><span className="chip">{mergeRedirect ? t('merged') : item.is_published || item.has_builtin_source ? t('published') : t('draft')}</span></div>
             {mergeRedirect && <div className="mt-3 rounded-xl bg-slate-100 p-3 text-sm dark:bg-white/5"><span>{t('mergedRedirectsTo')} </span><Link className="font-bold text-brand" to={`/admin/exercises/${mergeRedirect.targetExerciseId}/edit`} dir="auto">{targetName}</Link><p className="mt-1 text-xs text-slate-500" dir="ltr">{item.stable_key} → {mergeRedirect.targetStableKey}</p></div>}
-            <div className="mt-4 flex flex-wrap gap-2 text-xs"><span className="chip">{item.source === 'built-in' ? t('builtIn') : t('global')}</span><span className="chip" dir="auto">{item.movement_family}</span><span className="chip">{item.difficulty}</span>{visualMetadataReady && <span className="chip" data-visual-source={visualSource}>{visualSource === 'uploaded' ? t('uploadedVisual') : visualSource === 'built-in' ? t('builtInVisual') : t('fallbackVisual')}</span>}<span className="chip">{item.exercise_media.length ? t('hasMedia') : t('missingVideo')}</span><span className="chip">{he?.description ? t('hebrewComplete') : t('missingHebrew')}</span></div>
+            <div className="mt-4 flex flex-wrap gap-2 text-xs"><span className="chip">{item.has_builtin_source ? t('builtIn') : t('global')}</span><span className="chip" dir="auto">{item.movement_family}</span><span className="chip">{item.difficulty}</span>{visualMetadataReady && <span className="chip" data-visual-source={visualSource}>{visualSource === 'uploaded' ? t('uploadedVisual') : visualSource === 'built-in' ? t('builtInVisual') : t('fallbackVisual')}</span>}<span className="chip">{item.exercise_media.length ? t('hasMedia') : t('missingVideo')}</span><span className="chip">{he?.description ? t('hebrewComplete') : t('missingHebrew')}</span></div>
             <div className="mt-4 flex items-center justify-between text-sm"><span className="text-slate-500">{item.updated_at ? new Date(item.updated_at).toLocaleDateString() : t('notEnrichedYet')}</span><Link to={`/admin/exercises/${item.id}/edit`} className="font-bold text-brand">{mergeRedirect ? t('viewMergedExercise') : t('edit')}</Link></div>
           </article>;
         })}

@@ -43,6 +43,7 @@ import { timerCueService } from '../services/timerCue';
 import { getSkillDefinition } from '../features/skills/registry';
 import { ExerciseVisual } from '../components/ExerciseVisual';
 import { resolveLightweightExercise, usesInstructionalExerciseVisual } from '../features/workout/workoutItemSemantics';
+import { WorkoutEffortCue } from '../components/WorkoutEffortCue';
 
 type WorkoutDrafts = Record<string, { reps: string; duration: string; addedWeight: string }>;
 const draftStorageKey = (sessionId: string) => `calistrack.active-workout-drafts.${sessionId}`;
@@ -815,11 +816,7 @@ export function WorkoutPage() {
           )}
         </div>
         {measurementType !== 'duration' && completeSetControl}
-        {target?.notes && (
-          <p className="mt-5 rounded-2xl bg-blue-500/10 p-4 text-sm font-semibold text-blue-200">
-            {target.notes}
-          </p>
-        )}
+        <WorkoutEffortCue target={target} />
         <details className="surface-subtle mt-5 rounded-2xl p-4">
           <summary className="cursor-pointer text-sm font-black text-slate-400">
             {t('addExerciseNotes')}
