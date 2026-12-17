@@ -1,0 +1,545 @@
+// Run from the repo root with Node 24. No browser, file persistence, or backend.
+import { registerHooks } from 'node:module';
+import ts from 'typescript';
+import { existsSync, readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const root = pathToFileURL(resolve('src') + '/').href;
+globalThis.fetch = () => {
+  throw Error('Network disabled');
+};
+globalThis.localStorage = {
+  getItem() {
+    return null;
+  },
+  setItem() {},
+};
+registerHooks({
+  resolve(specifier, ctx, next) {
+    if (ctx.parentURL?.startsWith(root) && specifier.startsWith('.')) {
+      for (const ext of ['.ts', '.tsx', '/index.ts']) {
+        if (existsSync(new URL(specifier + ext, ctx.parentURL))) return next(specifier + ext, ctx);
+      }
+    }
+    return next(specifier, ctx);
+  },
+  load(url, ctx, next) {
+    if (url.startsWith(root) && url.endsWith('.svg'))
+      return { shortCircuit: true, format: 'module', source: 'export default ""' };
+    if (!url.startsWith(root) || !/\.tsx?$/.test(url)) return next(url, ctx);
+    const source = readFileSync(new URL(url), 'utf8');
+    return {
+      shortCircuit: true,
+      format: 'module',
+      source:
+        'import.meta.env={TEST:true};\n' +
+        ts.transpileModule(source, {
+          fileName: url,
+          compilerOptions: {
+            target: ts.ScriptTarget.ES2022,
+            module: ts.ModuleKind.ESNext,
+            jsx: ts.JsxEmit.ReactJSX,
+          },
+        }).outputText,
+    };
+  },
+});
+const load = (path) => import(new URL(path + '.ts', root));
+const { useAppStore: store } = await load('store/useAppStore');
+const { beginnerProgram, createInitialData } = await load('data/seed');
+const { compileManagedWorkout, validateManagedProgram } = await load('features/programs/managedProgram');
+const { getBuiltInManagedPrograms } = await load('services/managedPrograms');
+const {
+  builtInSkillRegistry,
+  createRegisteredSkillWorkout,
+  createRegisteredSkillAssessment,
+  validateRegisteredSkill,
+} = await load('features/skills/registry');
+const { getManagedProgramProgress, repeatManagedProgramStage } = await load(
+  'features/programs/managedProgramProgress',
+);
+const { deriveSkillLevelPerformance } = await load('features/skills/performance');
+const { exercisePoints, weeklyCompleted, workoutSummary } = await load('utils/stats');
+const { getRecommendation } = await load('utils/recommendations');
+const state = store.getState;
+const ex = state().exercises;
+const programs = getBuiltInManagedPrograms().map((p) => p.definition);
+const label = (id) => ex.find((e) => e.id === id)?.stableKey;
+console.log('Exercise count', ex.length);
+for (const p of programs) {
+  const days = p.weeks.flatMap((w) => w.workouts.map((d) => compileManagedWorkout(p, w.key, d.key, ex)));
+  const entries = days.flatMap((d) => d.exercises);
+  const authored = p.weeks.flatMap((w) =>
+    w.workouts.flatMap((d) =>
+      d.sections.filter((s) => !['warm_up', 'cool_down'].includes(s.kind)).flatMap((s) => s.exercises),
+    ),
+  );
+  console.log(
+    p.key,
+    JSON.stringify({
+      requiredPerStage: p.weeks.map((w) => w.workouts.filter((d) => d.required).length),
+      days: days.length,
+      entries: entries.length,
+      perSide: authored.filter((i) => i.perSide).length,
+      carriedSides: entries.filter((i) => i.perSide).length,
+      rules: authored.filter((i) => i.progressionRule).length,
+      carriedRules: entries.filter((i) => i.progressionRule).length,
+      milestones: p.milestones?.length ?? 0,
+      prescribedSetsPerStage: p.weeks.map((w) =>
+        w.workouts
+          .flatMap((d) => d.sections.filter((s) => s.requiredForSuccess).flatMap((s) => s.exercises))
+          .reduce((n, i) => n + (i.required ? i.sets : 0), 0),
+      ),
+    }),
+  );
+}
+for (const s of builtInSkillRegistry) {
+  const v = validateRegisteredSkill(s.key, ex);
+  console.log(
+    s.key,
+    'levels',
+    s.levels.length,
+    'errors',
+    v.blockingErrors.length,
+    'warnings',
+    v.warnings.length,
+  );
+  for (const l of s.levels) {
+    createRegisteredSkillWorkout(s.key, l.key, ex, true);
+    createRegisteredSkillAssessment(s.key, l.key, ex);
+  }
+}
+const reset = () => store.setState(createInitialData());
+function hitTargets(from = 0) {
+  const rows = state().activeWorkout.exercises;
+  for (let index = from; index < rows.length; index++) {
+    const t = rows[index].target;
+    for (let set = 0; set < t.targetSets; set++) {
+      if (!state().completeSet(index, t.targetMin)) throw Error('invalid fixture');
+      state().skipTimer();
+    }
+  }
+}
+state().startWorkout(createRegisteredSkillWorkout('front-lever', 'tuck', ex, true));
+state().skipSkillWarmup();
+hitTargets();
+state().finishWorkout('', 3, 3, 'good');
+console.log('TRN-01 prerequisite workout success', state().workoutSessions[0].skillSuccessful);
+const assessment = createRegisteredSkillAssessment('front-lever', 'tuck', ex);
+state().startWorkout(assessment);
+state().replaceActiveExercise(0, ex.find((e) => e.stableKey === 'plank').id);
+state().finishWorkout('', 3, 3, 'good');
+console.log(
+  'TRN-01 assessment result',
+  JSON.stringify({
+    sets: workoutSummary(state().workoutSessions[0]).totalSets,
+    success: state().workoutSessions[0].skillSuccessful,
+    mastered: state().skillProgress['front-lever'].masteredLevelKeys,
+    unlocked: state().skillProgress['front-lever'].unlockedLevelKeys,
+  }),
+);
+reset();
+const p = programs[1];
+const w = p.weeks[0];
+const empty = {
+  id: 'sample',
+  programKey: p.key,
+  programVersion: p.version,
+  currentWeekKey: w.key,
+  completedWorkoutKeys: [],
+  successfulWorkoutKeys: [],
+  assessedWorkoutKeys: [],
+  skippedWorkoutKeys: [],
+  preferredWeekdays: [],
+  status: 'active',
+  detached: false,
+  startDate: '2026-12-17',
+};
+const fresh = getManagedProgramProgress(p, empty, []).enrollment;
+const startManaged = () => {
+  reset();
+  store.setState({ managedProgramEnrollments: [fresh] });
+  state().startWorkout(
+    compileManagedWorkout(p, w.key, w.workouts[0].key, ex, 'sample', 'en', fresh.currentStageAttemptId),
+  );
+  state().skipSkillWarmup();
+};
+const outcome = () =>
+  getManagedProgramProgress(p, state().managedProgramEnrollments[0], state().workoutSessions)
+    .workoutPerformance['week-1:day-a'];
+startManaged();
+const row = state().activeWorkout.exercises[1];
+state().replaceActiveExercise(1, row.target.allowedReplacementExerciseIds[0]);
+state().skipExercise(1);
+state().setCurrentExercise(0);
+const rows = state().activeWorkout.exercises;
+for (let i = 0; i < rows.length; i++) {
+  if (i === 1) continue;
+  for (let k = 0; k < rows[i].target.targetSets; k++) {
+    if (!state().completeSet(i, rows[i].target.targetMin)) throw Error('invalid fixture');
+    state().skipTimer();
+  }
+}
+state().skipSkillWarmup();
+state().finishWorkout();
+console.log('TRN-01 swapped then skipped', label(row.exerciseId), 'status', outcome());
+const allKeys = w.workouts.map((d) => w.key + ':' + d.key);
+const first = getManagedProgramProgress(
+  p,
+  { ...empty, completedWorkoutKeys: allKeys, assessedWorkoutKeys: allKeys },
+  [],
+);
+const repeated = repeatManagedProgramStage(first.enrollment, first, '2026-12-18', 'new-attempt');
+const view = getManagedProgramProgress(p, repeated, []);
+console.log(
+  'TRN-03 after normalizing repeat',
+  JSON.stringify({
+    state: view.workoutStates[allKeys[0]],
+    currentCompleted: view.currentAttempt.completedWorkoutKeys,
+    skipBlockedByPageGuard: view.enrollment.completedWorkoutKeys.includes(allKeys[0]),
+  }),
+);
+const one = { ...p, weeks: [{ ...w, workouts: [w.workouts[0]] }], durationWeeks: 1, sessionsPerWeek: 1 };
+const r = getManagedProgramProgress(
+  one,
+  { ...empty, completedWorkoutKeys: [allKeys[0]], assessedWorkoutKeys: [allKeys[0]] },
+  [],
+);
+console.log('One required partial, no success', JSON.stringify(r.weekProgress[w.key].readiness));
+startManaged();
+hitTargets();
+state().skipSkillWarmup();
+state().finishWorkout();
+console.log('Minimums only', outcome());
+startManaged();
+hitTargets();
+state().skipSkillWarmup();
+state().addExtraSet(0);
+state().completeSet(0, 1);
+state().finishWorkout();
+console.log('Minimums and one low extra', outcome());
+reset();
+state().startWorkout(beginnerProgram.workouts[0]);
+state().finishWorkout();
+const zero = state().workoutSessions[0];
+console.log('Zero sets, weekly completed', weeklyCompleted([zero]));
+const skipped = [1, 2, 3].map((i) => ({
+  ...zero,
+  id: 's' + i,
+  exercises: [{ ...zero.exercises[1], skipped: true }],
+}));
+console.log('Three skips', getRecommendation(skipped, zero.exercises[1].exerciseId, 8, 12, 3)?.kind);
+const me = ex.find((e) => e.measurementType === 'weighted_reps');
+const weighted = (reps) => ({
+  ...zero,
+  exercises: [
+    {
+      exerciseId: me.id,
+      measurementType: me.measurementType,
+      sets: [1, 2].map(() => ({ addedWeightKg: 10, reps, completed: true })),
+    },
+  ],
+});
+console.log(
+  'Weighted total for 1 and 8 reps per set',
+  [1, 8].map((reps) => exercisePoints([weighted(reps)], me.id)[0].total),
+);
+const formal = [
+  {
+    levelKey: 'tuck',
+    durationSeconds: 20,
+    passed: true,
+    measurementType: 'duration',
+    completedAt: '2026-12-01',
+  },
+  {
+    levelKey: 'tuck',
+    durationSeconds: 25,
+    passed: false,
+    measurementType: 'duration',
+    completedAt: '2026-12-02',
+  },
+];
+console.log(
+  'Pass 20s, fail 25s, selected bestAssessment.passed',
+  deriveSkillLevelPerformance(builtInSkillRegistry[0].levels[0].performance, ex, [], formal, 'tuck')
+    .bestAssessment.passed,
+);
+const { rankReplacementExercises } = await load('utils/workoutExperience');
+const { consistencyStreak, personalRecords } = await load('utils/stats');
+const { evaluateManagedProgression } = await load('features/programs/managedProgression');
+const hspu = builtInSkillRegistry[1].levels[0].work[0];
+const cur = ex.find((x) => x.stableKey === hspu.exerciseKey);
+console.log(
+  'Replacement suggestions for',
+  cur.nameEn,
+  hspu.role,
+  rankReplacementExercises(cur, ex, hspu.role)
+    .slice(0, 5)
+    .map((x) => x.nameEn)
+    .join(', '),
+);
+console.log(
+  'Generic English instructions',
+  ex.filter((x) => x.instructions[0] === 'Set up in a stable starting position').length,
+  'Unique Hebrew instruction arrays',
+  new Set(ex.map((x) => JSON.stringify(x.instructionsHe))).size,
+  'Exercises with equipment',
+  ex.filter((x) => x.equipment?.length).length,
+  'Hebrew names with English fallback',
+  ex.filter((x) => x.nameHe.includes(' – ' + x.nameEn)).length,
+);
+console.log(
+  'Catalog harder relationship for push-up',
+  label(ex.find((e) => e.stableKey === 'push-up').harderExerciseId),
+);
+console.log('Weekly goal 0 and no history, streak', consistencyStreak([], 0));
+console.log(
+  'Reps 0 plus 10kg, best added weight',
+  personalRecords([weighted(0)], [me])[0].heaviestAddedWeight,
+);
+const singleSet = { sets: [{ reps: 20, completed: true }], techniqueAcceptable: true };
+const foundation = programs[0],
+  rule = foundation.weeks[0].workouts[0].sections.find((s) => s.kind === 'main_work').exercises[0]
+    .progressionRule;
+console.log(
+  'Unused progression helper, two one-set exposures without reported RIR for 3x15-20',
+  evaluateManagedProgression(rule, [singleSet, singleSet]),
+);
+const skillTemplate = createRegisteredSkillWorkout('front-lever', 'tuck', ex, false, 'personal');
+reset();
+state().saveProgram({ id: 'personal', name: 'sample', workouts: [skillTemplate] });
+const modified = structuredClone(state().programs[0]);
+modified.workouts[0].exercises = modified.workouts[0].exercises.slice(0, 1);
+modified.workouts[0].exercises[0].targetSets = 1;
+modified.workouts[0].exercises[0].targetMin = 1;
+state().saveProgram(modified);
+state().startWorkout(state().programs[0].workouts[0]);
+state().completeSet(0, 1);
+state().finishWorkout('', 3, 3, 'good');
+console.log(
+  'Modified skill workout',
+  state().workoutSessions[0].skillLink.linkState,
+  'qualified',
+  state().workoutSessions[0].skillSuccessful,
+);
+
+console.log('Single required workout shape validates', validateManagedProgram(one, ex).valid);
+const { JSDOM } = await import('jsdom');
+const dom = new JSDOM('<body></body>', { url: 'http://localhost/' });
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+globalThis.HTMLElement = dom.window.HTMLElement;
+globalThis.Node = dom.window.Node;
+const { createElement: h } = await import('react');
+const { MemoryRouter, Routes, Route } = await import('react-router-dom');
+const { render, fireEvent, cleanup } = await import('@testing-library/react');
+const { I18nProvider } = await import(new URL('app/I18nProvider.tsx', root));
+const { ManagedProgramPage } = await import(new URL('pages/ManagedProgramPage.tsx', root));
+const showProgram = (enrollment) => {
+  reset();
+  store.setState({ managedProgramEnrollments: [enrollment] });
+  return render(
+    h(
+      MemoryRouter,
+      { initialEntries: ['/programs/managed/' + p.key] },
+      h(
+        I18nProvider,
+        null,
+        h(
+          Routes,
+          null,
+          h(Route, { path: '/programs/managed/:programKey', element: h(ManagedProgramPage) }),
+        ),
+      ),
+    ),
+  );
+};
+const repeatView = showProgram(first.enrollment);
+fireEvent.click(repeatView.getByText('Repeat Week 1'));
+fireEvent.click(repeatView.getAllByText('Skip')[0]);
+console.log(
+  'TRN-03 after clicking Repeat Week 1 and Skip',
+  document.querySelector('[data-workout-state]').dataset.workoutState,
+);
+cleanup();
+const last = p.weeks.at(-1);
+const finalKeys = last.workouts.filter((d) => d.required).map((d) => last.key + ':' + d.key);
+const finalView = showProgram({
+  ...empty,
+  currentWeekKey: last.key,
+  completedWorkoutKeys: finalKeys,
+  successfulWorkoutKeys: finalKeys,
+  assessedWorkoutKeys: finalKeys,
+});
+fireEvent.click(finalView.getByText('Finish Program'));
+console.log(
+  'Status after clicking Finish Program',
+  state().managedProgramEnrollments[0].status,
+  'Finish Program still offered',
+  !!finalView.queryByText('Finish Program'),
+);
+cleanup();
+const { WorkoutPage } = await import(new URL('pages/WorkoutPage.tsx', root));
+globalThis.sessionStorage = dom.window.sessionStorage;
+const { SettingsPage } = await import(new URL('pages/SettingsPage.tsx', root));
+reset();
+const settingsView = render(h(MemoryRouter, null, h(I18nProvider, null, h(SettingsPage))));
+fireEvent.change(document.querySelector('input[type=number][max="14"]'), { target: { value: '' } });
+fireEvent.click(settingsView.getByText('Save settings'));
+console.log('Clearing weekly target then saving', state().settings.weeklyWorkoutGoal);
+cleanup();
+const { ProgramEditorPage } = await import(new URL('pages/ProgramEditorPage.tsx', root));
+reset();
+const editorView = render(h(MemoryRouter, null, h(I18nProvider, null, h(ProgramEditorPage))));
+fireEvent.click(editorView.getByText('Add workout day'));
+fireEvent.click(editorView.getByText('Save'));
+console.log(
+  'Added workout day then saved, exercise count',
+  state().programs[0]?.workouts[0]?.exercises.length,
+);
+cleanup();
+const activeTemplate = state().programs[0].workouts[0];
+
+state().startWorkout(activeTemplate);
+const showRunner = () => render(h(MemoryRouter, null, h(I18nProvider, null, h(WorkoutPage))));
+try {
+  showRunner();
+} catch (e) {
+  console.log('Empty workout', e.message);
+}
+cleanup();
+reset();
+state().startWorkout(beginnerProgram.workouts[0]);
+state().setCurrentExercise(1);
+const { ExerciseReplacementSheet } = await import(
+  new URL('components/ExerciseReplacementSheet.tsx', root)
+);
+const replaceView = render(
+  h(
+    I18nProvider,
+    null,
+    h(ExerciseReplacementSheet, {
+      open: true,
+      exerciseIndex: 1,
+      current: ex.find((x) => x.id === state().activeWorkout.exercises[1].exerciseId),
+      onClose() {},
+      onReplaced() {},
+    }),
+  ),
+);
+fireEvent.change(replaceView.getByPlaceholderText(/Search/i), { target: { value: 'Plank' } });
+fireEvent.click(replaceView.getByText('Plank'));
+const fields = replaceView
+  .getByTestId('replacement-confirmation')
+  .querySelectorAll('input[type=number]');
+fireEvent.change(fields[0], { target: { value: '4' } });
+fireEvent.change(fields[1], { target: { value: '13' } });
+fireEvent.change(fields[2], { target: { value: '17' } });
+console.log(
+  'Workout-only replacement fields',
+  Array.from(fields, (i) => i.value),
+);
+fireEvent.click(replaceView.getByText('Replace only this workout'));
+const applied = state().activeWorkout.exercises[1].target;
+console.log('Workout-only replacement actual', [
+  applied.targetSets,
+  applied.targetMin,
+  applied.targetMax,
+]);
+cleanup();
+reset();
+state().setSettings({
+  ...state().settings,
+  restCompletionSound: 'silent',
+  timedExerciseStartCountdownSeconds: 0,
+});
+state().startWorkout(beginnerProgram.workouts[0]);
+state().setCurrentExercise(5);
+const timed = state().activeWorkout.exercises[5];
+state().startExerciseCountdown(timed.id, 30);
+state().replaceActiveExercise(5, ex.find((e) => e.stableKey === 'hollow-body-hold').id);
+const originalNow = Date.now;
+Date.now = () => originalNow() + 31000;
+showRunner();
+console.log(
+  'Timed replacement',
+  label(timed.exerciseId),
+  'to',
+  label(state().activeWorkout.exercises[5].exerciseId),
+  'automatically recorded',
+  state().activeWorkout.exercises[5].sets[0]?.durationSeconds,
+  'seconds',
+);
+Date.now = originalNow;
+cleanup();
+
+reset();
+state().startWorkout(createRegisteredSkillWorkout('front-lever', 'tuck', ex, true));
+state().skipSkillWarmup();
+hitTargets();
+state().finishWorkout('', 3, 3, 'good');
+const { SkillLevelPage } = await import(new URL('pages/SkillLevelPage.tsx', root));
+const levelsView = render(
+  h(
+    MemoryRouter,
+    { initialEntries: ['/skills/front-lever/levels/tuck'] },
+    h(
+      I18nProvider,
+      null,
+      h(
+        Routes,
+        null,
+        h(Route, { path: '/skills/:skillKey/levels/:levelKey', element: h(SkillLevelPage) }),
+        h(Route, { path: '/workout/:id', element: h(WorkoutPage) }),
+        h(Route, { path: '/skills/:skillKey/history', element: h('p', null, 'history stub') }),
+      ),
+    ),
+  ),
+);
+const clickText = (regex) => {
+  const elem = Array.from(document.querySelectorAll('button')).find((x) =>
+    regex.test(x.textContent.trim()),
+  );
+  if (!elem)
+    throw Error(
+      'Button missing for ' +
+        regex +
+        ', got ' +
+        Array.from(document.querySelectorAll('button'))
+          .map((x) => x.textContent)
+          .join('|'),
+    );
+  fireEvent.click(elem);
+};
+clickText(/^Run assessment/);
+clickText(/^Replace exercise$/i);
+fireEvent.change(levelsView.getByPlaceholderText(/Search/i), { target: { value: 'Plank' } });
+fireEvent.click(levelsView.getByText('Plank'));
+clickText(/^Replace only this workout$/);
+clickText(/^Finish$/);
+clickText(/^Save workout$/i);
+console.log(
+  'TRN-01 assessment UI (no technique interaction, blank sets)',
+  state().workoutSessions[0].skillSuccessful,
+  state().skillProgress['front-lever'].unlockedLevelKeys,
+);
+cleanup();
+const { SkillHistoryPage } = await import(new URL('pages/SkillHistoryPage.tsx', root));
+try {
+  render(
+    h(
+      MemoryRouter,
+      { initialEntries: ['/skills/front-lever/history'] },
+      h(
+        I18nProvider,
+        null,
+        h(Routes, null, h(Route, { path: '/skills/:skillKey/history', element: h(SkillHistoryPage) })),
+      ),
+    ),
+  );
+} catch (e) {
+  console.log('Skill history page error:', e.message);
+}
+cleanup();
+dom.window.close();

@@ -1,3 +1,4 @@
+import '../../test/configuredProvider';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -43,13 +44,12 @@ describe('administrator session experience', () => {
     useAppStore.setState({ ...createInitialData(), hydrated: true });
     document.documentElement.dir = 'ltr';
     vi.restoreAllMocks();
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }),
-    );
+    vi.spyOn(globalThis, 'fetch');
   });
   afterEach(cleanup);
 
   it('shows only one creation action on the exercise manager', () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([]));
     setSession();
     renderAdmin(<AdminExercisesPage />);
     expect(screen.getByTestId('admin-safe-area-shell')).toBeInTheDocument();

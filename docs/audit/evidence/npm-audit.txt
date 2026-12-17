@@ -1,0 +1,31 @@
+@eslint/config-array | moderate | transitive | minimatch
+@typescript-eslint/eslint-plugin | moderate | transitive | @typescript-eslint/type-utils, @typescript-eslint/utils
+@typescript-eslint/parser | moderate | transitive | @typescript-eslint/typescript-estree
+@typescript-eslint/type-utils | moderate | transitive | @typescript-eslint/typescript-estree, @typescript-eslint/utils
+@typescript-eslint/typescript-estree | moderate | transitive | minimatch
+@typescript-eslint/utils | moderate | transitive | @typescript-eslint/typescript-estree
+@vitest/mocker | moderate | transitive | https://github.com/advisories/GHSA-82fw-gwwq-j7x9, https://github.com/advisories/GHSA-qxg6-89mg-rqv8
+baseline-browser-mapping | moderate | transitive | https://github.com/advisories/GHSA-w5vr-8v7q-w6rv
+brace-expansion | high | transitive | https://github.com/advisories/GHSA-mh99-v99m-4gvg, https://github.com/advisories/GHSA-mh99-v99m-4gvg, https://github.com/advisories/GHSA-rgw5-rvv9-x895, https://github.com/advisories/GHSA-rgw5-rvv9-x895, https://github.com/advisories/GHSA-q2hr-2g5m-vwhr, https://github.com/advisories/GHSA-q2hr-2g5m-vwhr, https://github.com/advisories/GHSA-qhr7-859c-m2p7, https://github.com/advisories/GHSA-qhr7-859c-m2p7, https://github.com/advisories/GHSA-6j4f-fj2g-mc7p, https://github.com/advisories/GHSA-6j4f-fj2g-mc7p
+browserslist | high | transitive | https://github.com/advisories/GHSA-c83g-rgw3-j3cx, https://github.com/advisories/GHSA-73wf-gq98-2v4g
+cross-spawn | critical | transitive | https://github.com/advisories/GHSA-ghv9-86vm-4v8m, https://github.com/advisories/GHSA-m6qr-m48x-3xhh, https://github.com/advisories/GHSA-w3gc-668g-rf8f
+eslint | moderate | direct | minimatch
+fast-uri | high | transitive | https://github.com/advisories/GHSA-v2hh-gcrm-f6hx, https://github.com/advisories/GHSA-7p8r-x3mc-p8w7, https://github.com/advisories/GHSA-5jgf-p345-68v8, https://github.com/advisories/GHSA-f65p-4m7j-42xc, https://github.com/advisories/GHSA-fph4-wmhf-6fwf, https://github.com/advisories/GHSA-jqff-g426-hqxp, https://github.com/advisories/GHSA-qw65-cvwx-89v3, https://github.com/advisories/GHSA-hrr3-gc8f-f4qj, https://github.com/advisories/GHSA-w74x-v6f9-j3xg, https://github.com/advisories/GHSA-xhq7-xmqj-769h, https://github.com/advisories/GHSA-wjr9-j795-jxcr, https://github.com/advisories/GHSA-333x-w4r6-6crp
+glob | moderate | transitive | https://github.com/advisories/GHSA-3g3m-2fjr-6pw4, https://github.com/advisories/GHSA-c6wh-w8c3-cv3g, minimatch
+minimatch | moderate | transitive | https://github.com/advisories/GHSA-g3hv-75wg-m249, https://github.com/advisories/GHSA-c859-jr93-m5j4
+nanoid | high | transitive | https://github.com/advisories/GHSA-2v37-7h3g-55p8
+postcss | moderate | direct | https://github.com/advisories/GHSA-fxqj-rqcc-2cmp
+postcss-selector-parser | moderate | transitive | https://github.com/advisories/GHSA-rj75-hqrm-r3gf
+react-router | high | transitive | https://github.com/advisories/GHSA-qwww-vcr4-c8h2, https://github.com/advisories/GHSA-2rq8-3rm6-2w8f, https://github.com/advisories/GHSA-qhgm-jj2j-75wj, https://github.com/advisories/GHSA-mjj8-rxh9-q8f5, https://github.com/advisories/GHSA-7m2v-44vx-v55w, https://github.com/advisories/GHSA-x8j4-g9rr-8j87, https://github.com/advisories/GHSA-8wpx-2pj4-ggvx
+react-router-dom | high | direct | react-router
+semver | moderate | transitive | https://github.com/advisories/GHSA-rfgr-cjwv-66j6, https://github.com/advisories/GHSA-rfgr-cjwv-66j6
+serialize-javascript | low | transitive | https://github.com/advisories/GHSA-m5mm-p8h7-m29v
+source-map-js | high | transitive | https://github.com/advisories/GHSA-68fv-2mgg-jv7q
+terser | moderate | transitive | https://github.com/advisories/GHSA-6jpm-p5cq-9q44
+typescript-eslint | moderate | direct | @typescript-eslint/eslint-plugin, @typescript-eslint/parser, @typescript-eslint/typescript-estree, @typescript-eslint/utils
+undici | high | transitive | https://github.com/advisories/GHSA-8xcm-r25x-g524, https://github.com/advisories/GHSA-4cwx-7wf7-3272, https://github.com/advisories/GHSA-m8rv-5g2x-5cg5, https://github.com/advisories/GHSA-jr45-8vmc-qm54, https://github.com/advisories/GHSA-v3r7-h72x-cjcm, https://github.com/advisories/GHSA-3wwx-pv8p-q78v, https://github.com/advisories/GHSA-pmjh-fq2x-6v4x, https://github.com/advisories/GHSA-r53p-7pc4-xj5r, https://github.com/advisories/GHSA-rfgv-xxqx-mfg5, https://github.com/advisories/GHSA-3xpg-4rpp-hhhm, https://github.com/advisories/GHSA-2jfj-6hjv-fm6j, https://github.com/advisories/GHSA-2gqq-gqf2-x968, https://github.com/advisories/GHSA-w293-vg96-wgc3, https://github.com/advisories/GHSA-8436-99hf-9mmv, https://github.com/advisories/GHSA-rx4f-c7p8-82vq, https://github.com/advisories/GHSA-4qv8-2p9j-2685, https://github.com/advisories/GHSA-f72v-6w45-q472, https://github.com/advisories/GHSA-xjj6-f33q-929c, https://github.com/advisories/GHSA-4w7w-5xrc-9h26, https://github.com/advisories/GHSA-2m5v-pch6-74hx, https://github.com/advisories/GHSA-qrxm-fqhp-jwvm, https://github.com/advisories/GHSA-9fm3-97px-rjf6, https://github.com/advisories/GHSA-55wc-3pg8-jfw6
+vite | critical | direct | https://github.com/advisories/GHSA-698v-4r3x-3vcv, https://github.com/advisories/GHSA-r825-w8mm-5pxw, https://github.com/advisories/GHSA-587h-7wmj-h5pm, https://github.com/advisories/GHSA-9jrq-w75r-8gcw, https://github.com/advisories/GHSA-rq7h-c2jc-7f22, https://github.com/advisories/GHSA-p4f5-76q4-ffq7
+vite-plugin-pwa | moderate | direct | workbox-build
+vitest | moderate | direct | @vitest/mocker, https://github.com/advisories/GHSA-82fw-gwwq-j7x9
+workbox-build | moderate | transitive | glob
+zod | high | transitive | https://github.com/advisories/GHSA-mrhx-c7xc-m3w5

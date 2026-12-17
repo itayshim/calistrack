@@ -1,0 +1,18 @@
+ RUN  v4.1.10 <isolated checkout>
+ FAIL  src/services/exerciseMerges.test.ts > merge service contract > does not mutate during a dry-run RPC
+Error: Supabase is not configured
+ FAIL  src/services/supabase.test.ts > Supabase administrator authentication > authenticates before checking the profile role and stores an admin session
+AssertionError: promise rejected "Error: Supabase is not configured" instead of resolving
+ FAIL  src/services/supabase.test.ts > Supabase administrator authentication > denies an authenticated user without the admin role
+AssertionError: expected Error: Supabase is not configured to match object { code: 'not_admin', status: 403 }
+ FAIL  src/services/supabase.test.ts > Edge Function invocation headers > does not leak REST-only Prefer or unexplained pcret headers
+Error: Supabase is not configured
+ FAIL  src/pages/admin/AdminExercisesVisualFilter.test.tsx > Admin exercise visual completeness filter > combines visual status with search and category without extra requests
+AssertionError: expected "vi.fn()" to be called 2 times, but got 1 times
+ FAIL  src/pages/admin/AdminSessionExperience.test.tsx > administrator session experience > a protected 401 response immediately opens the blocking recovery dialog
+AssertionError: expected Error: Supabase is not configured to match object { status: 401 }
+ FAIL  src/pages/admin/AdminSessionExperience.test.tsx > administrator session experience > restores protected content after a successful authentication event without refreshing
+Error: Supabase is not configured
+ Test Files  4 failed | 87 passed (91)
+      Tests  7 failed | 590 passed (597)
+   Duration  22.58s (transform 6.74s, setup 30.61s, import 26.97s, tests 59.41s, environment 261.45s)

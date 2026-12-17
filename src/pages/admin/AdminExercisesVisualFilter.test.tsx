@@ -21,10 +21,12 @@ vi.mock('../../data/exercises', async (importOriginal) => {
   ] };
 });
 
+const provider = vi.hoisted(() => ({ configured: true }));
 vi.mock('../../services/supabase', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../services/supabase')>();
   return {
     ...original,
+    get supabaseConfigured() { return provider.configured; },
     getAdminSession: () => ({ accessToken: 'admin-token' }),
     supabaseRequest: vi.fn(),
   };
@@ -58,6 +60,7 @@ async function chooseVisualFilter(label: string) {
 
 describe('Admin exercise visual completeness filter', () => {
   beforeEach(() => {
+    provider.configured = true;
     useAppStore.setState({ ...createInitialData(), hydrated: true });
     clearExerciseVisualsForTests();
     installExerciseVisuals([{ stableKey: 'test-uploaded', src: '/uploaded.svg', mimeType: 'image/svg+xml', format: 'svg', fileSizeBytes: 100 }]);
@@ -95,10 +98,13 @@ describe('Admin exercise visual completeness filter', () => {
     expect(screen.queryByText('Uploaded Row')).not.toBeInTheDocument();
   });
 
-  it('combines visual status with search and category without extra requests', async () => {
+  it.each([true, false])('combines visual status with search and category without extra requests (configured=%s)', async (configured) => {
+    provider.configured = configured;
     renderPage();
     const user = userEvent.setup();
     await screen.findByText('Uploaded Row');
+    const initialRequests = vi.mocked(supabaseRequest).mock.calls.slice();
+    expect(initialRequests).toHaveLength(configured ? 2 : 1);
     await chooseVisualFilter('Has visual');
     await user.type(screen.getByRole('textbox', { name: 'Search shared exercises' }), 'Uploaded');
     expect(screen.getByText('Uploaded Row')).toBeInTheDocument();
@@ -108,8 +114,8 @@ describe('Admin exercise visual completeness filter', () => {
     await user.click(screen.getByRole('option', { name: 'pull' }));
     expect(screen.getByText('Uploaded Row')).toBeInTheDocument();
     expect(screen.queryByText('Push-Up')).not.toBeInTheDocument();
-    expect(supabaseRequest).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(supabaseRequest).mock.calls.filter(([path]) => String(path).includes('exercise_merge_redirects'))).toHaveLength(1);
+    expect(vi.mocked(supabaseRequest).mock.calls).toEqual(initialRequests);
+    expect(vi.mocked(supabaseRequest).mock.calls.filter(([path]) => String(path).includes('exercise_merge_redirects'))).toHaveLength(configured ? 1 : 0);
     expect(vi.mocked(supabaseRequest).mock.calls.filter(([path]) => String(path).includes('global_exercises'))).toHaveLength(1);
   });
 

@@ -1,0 +1,11 @@
+SEC-05 {
+  emptyAfterLogout: true,
+  restored: true,
+  events: [ 'SIGNED_IN', 'SIGNED_OUT', 'TOKEN_REFRESHED' ]
+}
+SEC-09 { publishedVersion: 1, name: 'Draft' }
+SEC-11 {
+  disabled: 'device-unregistered',
+  resumed: 'enabled',
+  actions: [ 'disable', 'status', 'register' ]
+}

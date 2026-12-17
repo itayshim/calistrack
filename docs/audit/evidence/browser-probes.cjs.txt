@@ -1,0 +1,101 @@
+const {chromium}=require('playwright')
+const {createServer}=require('http'), fs=require('fs'),path=require('path')
+const dist=path.resolve('dist'), screens=fs.mkdtempSync(path.join(require('os').tmpdir(),'ct-shots-'))
+const server=createServer((req,res)=>{
+ let f=path.resolve(dist,'.'+new URL(req.url,'http://localhost').pathname)
+ if(!f.startsWith(dist+path.sep)||!fs.existsSync(f)||fs.statSync(f).isDirectory()) f=path.join(dist,'index.html')
+ res.setHeader('Content-Type',({'.js':'application/javascript','.png':'image/png','.css':'text/css','.ico':'image/x-icon','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.wav':'audio/wav'})[path.extname(f)]||'text/html')
+ fs.createReadStream(f).pipe(res)
+})
+let browser
+;(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r)); const url='http://127.0.0.1:'+server.address().port
+ browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking','--disable-component-update','--mute-audio']})
+ console.log(browser.version())
+ const c=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,locale:'en-US',timezoneId:'Asia/Jerusalem',baseURL:url})
+ await c.route('**/*',r=>r.request().url().startsWith(url+'/')?r.continue():r.abort())
+ await c.addInitScript(()=>{ window.lab={cls:0};for(const type of ['largest-contentful-paint','layout-shift','longtask','event']) new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(type==='layout-shift'){if(!e.hadRecentInput)lab.cls+=e.value} else if(type==='largest-contentful-paint') lab.lcp=e.startTime;else lab[type]=Math.max(lab[type]||0,e.duration)})).observe({type,buffered:true,durationThreshold:16})})
+ let p=await c.newPage(); c.setDefaultTimeout(3500);c.on('weberror',e=>console.log('ERROR',String(e.error()).slice(0,140)))
+ p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,110))})
+ const wait=(n=370)=>p.waitForTimeout(n),goto=async u=>{await p.goto(u); await wait()}, snap=async name=>{await wait(280);await p.screenshot({path:screens+'/'+name+'.png'})},show=async(n=720)=>console.log(p.url().slice(url.length),(await p.locator('body').innerText()).replaceAll('\n',' | ').slice(0,n)),btn=name=>p.getByRole('button',{name,exact:typeof name==='string'}).first(),click=async name=>{await btn(name).click();await wait()},state=async()=>p.evaluate(()=>JSON.parse(localStorage.getItem('calistrack.app.v1'))),size=(width,height)=>p.setViewportSize({width,height}), info=async()=>console.log(await p.evaluate(()=>({height:document.body.scrollHeight,width:document.documentElement.scrollWidth,buttons:[...document.querySelectorAll('button,input')].filter(e=>e.offsetHeight).slice(0,24).map(e=>[e.getAttribute('aria-label')||e.innerText||e.type,Math.round(e.getBoundingClientRect().top+scrollY),e.offsetWidth,e.offsetHeight])})))
+ const begin=async (tour=false)=>{await goto('/');await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));await wait(600);if(tour)await snap('01-welcome');await click(tour?/Start tour/i:'Skip'); if(tour){await show();await snap('02-tour');await p.keyboard.press('Escape');await wait()}if(await btn('Dismiss').count())await click('Dismiss')}
+ if(!fs.existsSync(path.join(dist,"sw.js")))throw Error('Use only a fresh offline test build with no backend configured')
+ console.log('Screens',screens)
+ switch(process.argv[2]){
+ case 'tabs': {
+await begin();await goto('/program');await click('Use this program');await click(/Start workout: Workout A/);await wait(750);await p.locator('#set-value').fill('27');await click('Complete set');await p.locator('#set-value').fill("9");await click('Complete set');await click('Pause timer');const a=p;const b=await c.newPage();p=b;await goto('/settings');p=a;await click('Finish');await click('Save workout');console.log('A', (await state()).workoutSessions.length,(await state()).activeWorkout?.status);p=b;await click("עברית");console.log('B', (await state()).workoutSessions.length,(await state()).activeWorkout?.status);p=a;await p.reload();await wait();await show(350);console.log('A after reload', (await state()).workoutSessions.length,(await state()).activeWorkout?.status);await goto('/');console.log('schema', (await state()).schemaVersion);await p.evaluate(()=>{const d=JSON.parse(localStorage.getItem('calistrack.app.v1'));d.schemaVersion=16;localStorage.setItem('calistrack.app.v1',JSON.stringify(d))});await p.reload();await wait(600);console.log("future", (await state()).schemaVersion,(await state()).programs.length,!!(await state()).activeWorkout);
+ break
+ }
+ case 'empty': {
+await begin();await goto('/program/new');await p.locator("input").first().fill("Test Week");await click("Add workout day");await show();await info();await click('Save');await show();await info();console.log('programs',(await state()).programs.length);await click(/Start workout/);await show();console.log('active',(await state()).activeWorkout?.exercises?.length);await snap('17-empty');await goto('/');await show()
+ break
+ }
+ case 'swap': {
+await begin();await goto('/program');await click('Use this program');await click(/Start workout: Workout A/);await wait(750);await click('Start target countdown');await click('Replace exercise');console.log('focus in modal?',await p.evaluate(()=>!!document.activeElement.closest('[role=dialog]')));await p.keyboard.press('Escape');console.log('still open',await p.getByRole('dialog').count());await p.getByPlaceholder("Search alternatives").fill("Plank");await click(/^Plank /);await click("Replace only this workout");console.log("running",(await state()).exerciseStopwatch);await click("Leave workout");await c.setOffline(true);await p.reload();await wait();await show(400);let x=await state();console.log('timer in offline',(x.exerciseStopwatch.endsAt-Date.now())/1000);await wait(Math.max(200,x.exerciseStopwatch.endsAt-Date.now()+850));console.log("before return",(await state()).activeWorkout.exercises[0].sets.length);await p.locator('[data-testid=active-workout-return]').click();await wait(750);await show(350);console.log('after', (await state()).activeWorkout.exercises[0]);
+ break
+ }
+ case 'skill3': {
+await begin();await goto('/skills/front-lever');await click('Start current level');await click('Start warm-up');await show(300);await info();await snap('16-warmup');for(let i=0;i<6;i++)await click(i%2?'Skip this item':'Done');await show(400);await click("Finish");await show();await info();await snap('11-skill-finish');await click(/save/i);await show();console.log("sessions",(await state()).workoutSessions.length);await goto('/history');await show(300)
+ break
+ }
+ case 'complete': {
+await begin();await goto('/program');await click('Use this program');await click(/Start workout: Workout A/);await wait(750);await click('How to perform it');await show(420);await snap("18-demo");await p.keyboard.press('Escape');await wait();if(await btn(/close/i).count())await click(/close/i);
+const path1=p.url();for(let i=0;i<16;i++){let curr=await state();if(curr.restTimer.endsAt)await click('Skip rest');let act=curr.activeWorkout,ex=act.exercises[act.currentExerciseIndex];await p.locator('#set-value').fill(ex.measurementType==='duration'?'26':'9.5');await click("Complete set");if(i===3) {await c.setOffline(true);await p.reload();await wait(650);console.log('offline reload', (await state()).activeWorkout.currentExerciseIndex)}}
+await show();await snap("19-complete");await click("Save workout");await show();await p.locator('a[href*="/history/"]').first().click();await wait();await show(800);await snap("20-details");await goto('/progress');await show();await snap('21-progress');let st=await state();console.log(st.workoutSessions.length,st.workoutSessions[0].exercises.map(x=>x.sets.length));await goto('/program/'+st.programs[0].id);await show(300);await goto('/settings');const download=p.waitForEvent('download');await click('Export JSON');const file=await (await download).path();console.log('export sessions',JSON.parse(fs.readFileSync(file,'utf8')).workoutSessions.length);await p.locator('input[type=file]').setInputFiles(file);await wait();console.log(await p.getByRole('dialog').innerText());
+ break
+ }
+ case 'weight': {
+await begin();await goto('/program');await click('Use this program');await click(/Start workout: Workout A/);await wait(750);await click("Replace exercise");await p.getByPlaceholder("Search alternatives").fill('weighted pull-up');await click(/^Weighted Pull-Up/);await click('Replace only this workout');await show();await info();await p.locator('#set-value').fill("7.5");await p.locator("main input[type=number]").last().fill("10");await snap('22-weighted');await click("Complete set");await show(400);let session=(await state()).activeWorkout;console.log("weighted",session.exercises[0].sets);if(await btn('Skip rest').count())await click('Skip rest');await p.locator('#set-value').fill('8');let dest=p.url();await p.close();p=await c.newPage();await c.setOffline(true);await goto(dest);console.log('new tab offline',await p.locator('#set-value').inputValue(),(await state()).activeWorkout.exercises[0].sets.length);await click('Finish');await click("Save workout");await goto('/goals');await click("Create my first goal");await p.locator('input[type=text],input:not([type])').first().fill("Train 3 times");await snap('23-goal');await p.getByRole("dialog").getByRole("button",{name:"Create goal"}).click();await wait();await show(300);await goto('/settings');const dl=p.waitForEvent('download');await click("Export JSON");const f=await(await dl).path();await p.locator('input[type=file]').setInputFiles(f);await wait();await click('Confirm');await p.reload();await wait();console.log('restored counts',(await state()).workoutSessions.length,(await state()).goals.length);
+ break
+ }
+ case 'edge': {
+await begin();await goto('/program');await p.locator('a[href="/program/new"]').click();await wait();await p.locator("main input").first().fill("Session draft");await p.goBack();await wait();console.log('after back',p.url(),await p.getByRole('dialog').count());await goto('/settings');await p.locator('[data-tour-id="settings-theme-preference"] [role=combobox]').click();await p.getByRole('option',{name:'Light'}).click();await wait();await p.locator('nav:visible a[href="/program"]').click();await wait();console.log("live/durable",await p.evaluate(()=>document.documentElement.className),(await state()).settings.theme);await p.reload();await wait();console.log('reload',await p.evaluate(()=>document.documentElement.className));await click('Use this program');await click(/Start workout: Workout A/);await click('Skip');await click('Previous');await p.locator('#set-value').fill("17");console.log('enabled',await btn('Complete set').isEnabled());await click('Complete set');console.log('after input',await p.locator('#set-value').inputValue(),(await state()).activeWorkout.exercises[0]);await goto('/workout/unrelated');await show(180);await goto('/goals');await click('Create my first goal');await show();await info();
+ break
+ }
+ case 'perf': {
+await goto('/');await wait(1600);console.log('cold',await p.evaluate(async()=>{let rs=performance.getEntriesByType('resource'),nav=performance.getEntriesByType('navigation')[0],all=[];for(let k of await caches.keys()){let cache=await caches.open(k);for(let req of await cache.keys())all.push((await (await cache.match(req)).blob()).size)}return {...lab,fcp:performance.getEntriesByName('first-contentful-paint')[0]?.startTime,dcl:nav.domContentLoadedEventEnd,load:nav.loadEventEnd,resources:rs.length,js:rs.filter(e=>e.name.endsWith('.js')).reduce((s,r)=>s+r.decodedBodySize,0),transferred:rs.reduce((s,r)=>s+r.transferSize,nav.transferSize),cached:all.length,cacheBytes:all.reduce((s,n)=>s+n,0),storage:(await navigator.storage.estimate()).usage,app:localStorage.getItem('calistrack.app.v1')?.length,usedHeap:performance.memory.usedJSHeapSize}}));await click("Skip");await click("Dismiss");await p.locator('nav:visible a[href="/program"]').click();await wait(700);console.log('post clicks',await p.evaluate(()=>lab));await goto('/exercises');await wait(500);console.log('library',await p.evaluate(()=>({...lab,nodes:document.querySelectorAll('*').length,height:document.body.scrollHeight,heap:performance.memory.usedJSHeapSize})));await p.locator("main input").first().fill('שכיבות סמיכה');await wait();await show(420);console.log('after search',await p.evaluate(()=>lab));await c.setOffline(true);await goto('/skills');console.log('offline',await p.evaluate(()=>[!!navigator.serviceWorker.controller,navigator.onLine,document.querySelector('h1')?.innerText]));
+ break
+ }
+ case 'tour': {
+await goto('/');await wait(650);await click(/Start tour/i);for(let i=0;i<11;i++){await wait(790);console.log(i+1,p.url().slice(url.length),await p.getByRole('dialog').innerText().then(t=>t.slice(0,95)));if(i<10)await click('Next')};await snap('24-tour-end');await click(/Create program/i);await show(200)
+ break
+ }
+ case 'sets': {
+await begin();await goto('/program');await click('Use this program');await click(/Start workout: Workout A/);await wait(750);await p.locator('#set-value').fill('21');await click("Complete set");await show();await info();await snap("07-rest-auto");await p.evaluate(()=>scrollTo(0,0));await snap("08-rest-top");if(await btn('Skip rest').count())await click("Skip rest");await show(350);if((await state()).activeWorkout.currentExerciseIndex===0)await click('Next');await p.locator('#set-value').fill('9');await click('Complete set');await show();await info();await snap('09-rest-after-reps');await click(/pause/i);await click(/resume/i);await click("Skip rest");await click("Copy previous set");await click("Leave workout");await show();await p.reload();await wait();await p.locator('[data-testid=active-workout-return]').click();await wait();console.log("draft",await p.locator('#set-value').inputValue());await click('Replace exercise');await show(1450);await snap('10-replace');await info()
+ break
+ }
+ case 'managed': {
+await begin();await size(393,852);await goto('/programs/managed/beginner-foundation-12-week');await show(900);await info();await click(/Enroll/);await show(900);await snap("12-enrolled");await info();await click('Preview');await show(1300);await snap('13-preview');await goto('/');await show();await snap('14-home-managed');await goto('/programs/managed/beginner-foundation-12-week');await click('Start workout');await show();await info();await snap("15-managed");
+ break
+ }
+ case 'skill': {
+await begin();await goto('/skills');await show();await p.locator('a[href="/skills/front-lever"]').click();await wait();await show();await p.locator('a[href*="/levels/"]').first().click();await wait();await show();await snap('05-level');await goto('/skills/front-lever/assessment');await show(200);await click('Start current level');await show();await info();
+ break
+ }
+ case 'tablet': {
+await begin();await goto('/program');await click('Use this program');await click(/Start workout: Workout A/);await wait(750);await size(768,1024);await p.evaluate(()=>scrollTo(0,0));await snap('25-tablet');console.log(await p.evaluate(()=>[...document.querySelectorAll('main,h1,button,input')].filter(x=>x.offsetWidth>0).map(e=>[e.tagName,e.innerText.slice(0,22),e.getBoundingClientRect().left,e.getBoundingClientRect().right]).slice(0,20)));await size(390,844);await goto('/settings');await click('עברית');await goto('/goals');await snap('26-he-goal');await goto('/settings');await click('English');await goto('/exercises');await click('Custom exercise');await show(420);await info();await p.locator('[role=dialog] input').first().fill("Audit Row");await p.locator('[role=dialog] button.btn-primary').first().click();await wait();console.log("custom",(await state()).exercises.filter(x=>x.isCustom).length);
+ break
+ }
+ case 'matrix': {
+await begin();const rows=[];const widths=[[390,844],[393,852],[430,932],[440,956],[768,1024],[1440,900],[1920,1080]]
+for(const [locale,theme] of [['en','dark'],['en','light'],['he','light'],['he','dark']]){
+ await goto('/settings');if((await state()).settings.theme!==theme){await p.locator('[data-tour-id="settings-theme-preference"] [role=combobox]').click();await p.getByRole('option',{name:theme==='light'?'Light':'כהה'}).click();await wait();await click(/Save settings|שמירת הגדרות/)}
+ if((await state()).settings.language!==locale)await click('עברית')
+ for(const route of ['/program','/exercises','/skills','/programs/managed/beginner-foundation-12-week','/','/settings']){
+  await goto(route);for(let i=0;i<widths.length;i++){const [w,h]=widths[i];await size(w,h);await wait(80);let r=await p.evaluate(()=>({route:location.pathname,lang:document.documentElement.lang,dark:document.documentElement.classList.contains("dark"),dir:document.documentElement.dir,h:innerHeight,w:innerWidth,docH:document.body.scrollHeight,sw:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("main h1, main button, main a, main input, main h2,nav a")].filter(e=>e.offsetWidth>1&&(e.getBoundingClientRect().left< -1||e.getBoundingClientRect().right>innerWidth+1)).length}));rows.push(r);if(r.lang!==locale||r.dark!==(theme==='dark')) throw Error('unexpected settings '+JSON.stringify(r));if((route==='/program'&&((i===0&&locale==='en')||(i===4&&locale==='he')||(i===5&&locale==='en')))||(route==='/exercises'&&i===3&&locale==='he'&&theme==='light')||(route==='/skills'&&i===2&&locale==='he'&&theme==='dark')||(route==='/'&&i===6&&locale==='he'&&theme==='light'))await snap('grid-'+route.slice(1)+'-'+w+'-'+locale+'-'+theme)}
+ }
+}
+console.log(rows.length,rows.filter(r=>r.overflow||r.sw>r.w).slice(0,10));fs.writeFileSync(path.join(screens,'matrix.json'),JSON.stringify(rows))
+ break
+ }
+ case 'runscreen': {
+await begin();await goto('/program');await click('Use this program');await click(/Start workout: Workout A/);await wait(750);let route=p.url();let rows=[];for(const [locale,theme] of [['en','dark'],['en','light'],['he','light'],['he','dark']]){
+await goto('/settings');if((await state()).settings.theme!==theme){await p.locator('[data-tour-id="settings-theme-preference"] [role=combobox]').click();await p.getByRole('option',{name:theme==='light'?'Light':'כהה'}).click();await wait();await click(/Save settings|שמירת הגדרות/)}
+if((await state()).settings.language!==locale)await click('עברית')
+await goto(route);await wait(200);for(const [w,h] of [[390,844],[393,852],[430,932],[440,956],[768,1024],[1440,900],[1920,1080]]){await size(w,h);await p.evaluate(()=>scrollTo(0,0));await wait(135);let r=await p.evaluate(()=>({route:'/workout/:id',lang:document.documentElement.lang,dark:document.documentElement.classList.contains("dark"),dir:document.documentElement.dir,h:innerHeight,w:innerWidth,docH:document.body.scrollHeight,sw:document.documentElement.scrollWidth,input:Math.round(document.querySelector('#set-value').getBoundingClientRect().top),overflow:[...document.querySelectorAll("main h1, main button, main a, main input, main h2,nav a")].filter(e=>e.offsetWidth>1&&(e.getBoundingClientRect().left< -1||e.getBoundingClientRect().right>innerWidth+1)).length}));rows.push(r);if((w===393&&locale==='he')||(w===390&&locale==='en')||(w===1440&&locale==='en'&&theme==='dark'))await snap('runner-'+w+'-'+locale+'-'+theme)}}
+console.log(rows.filter(x=>x.overflow||x.sw>x.w),rows.map(x=>x.input));fs.writeFileSync(path.join(screens,'runners.json'),JSON.stringify(rows))
+ break
+ }
+ default: throw Error('Choose one documented local fixture')
+ }
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()})

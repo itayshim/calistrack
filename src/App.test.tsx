@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import { useAppStore } from './store/useAppStore';
 describe('application startup', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
@@ -57,6 +58,7 @@ describe('application startup', () => {
     expect(JSON.parse(localStorage.getItem('calistrack.app.v1') ?? '{}').restTimer.id).toBeNull();
   });
   it('uses a sound changed while the current rest period is still running', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 17, 10) });
     const data = createInitialData();
     data.settings.restCompletionSound = 'classic';
     data.restTimer = {
@@ -69,13 +71,16 @@ describe('application startup', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const play = vi.spyOn(restAlertService, 'play').mockResolvedValue();
     render(<MemoryRouter><App /></MemoryRouter>);
-    await waitFor(() => expect(useAppStore.getState().hydrated).toBe(true));
-    useAppStore.getState().setSettings({
+    expect(useAppStore.getState().hydrated).toBe(true);
+    act(() => useAppStore.getState().setSettings({
       ...useAppStore.getState().settings,
       restCompletionSound: 'gym-buzzer',
       restAlertRepeatCount: 2,
-    });
-    await waitFor(() => expect(play).toHaveBeenCalledOnce());
+    }));
+    await act(() => vi.advanceTimersByTimeAsync(149));
+    expect(play).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(play).toHaveBeenCalledOnce();
     expect(play).toHaveBeenCalledWith(expect.objectContaining({
       soundId: 'gym-buzzer',
       repeatCount: 2,
@@ -83,6 +88,7 @@ describe('application startup', () => {
   });
 
   it('does not mark or play a completion while the client is hidden', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 17, 10) });
     const data = createInitialData();
     data.settings.backgroundTimerNotifications = true;
     data.restTimer = {
@@ -110,7 +116,9 @@ describe('application startup', () => {
       .mockResolvedValue(true);
     const play = vi.spyOn(restAlertService, 'play').mockResolvedValue();
     render(<MemoryRouter><App /></MemoryRouter>);
-    await waitFor(() => expect(useAppStore.getState().restTimer.id).toBeNull());
+    expect(useAppStore.getState().restTimer.id).toBe('background-rest');
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(useAppStore.getState().restTimer.id).toBeNull();
     expect(mark).not.toHaveBeenCalled();
     expect(play).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
@@ -121,6 +129,7 @@ describe('application startup', () => {
   });
 
   it('marks the exact completion only after a visible focused foreground alert is attempted', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 17, 10) });
     const data = createInitialData();
     data.settings.backgroundTimerNotifications = true;
     data.restTimer = {
@@ -143,7 +152,9 @@ describe('application startup', () => {
       .mockResolvedValue(true);
     const play = vi.spyOn(restAlertService, 'play').mockResolvedValue();
     render(<MemoryRouter><App /></MemoryRouter>);
-    await waitFor(() => expect(mark).toHaveBeenCalledOnce());
+    expect(mark).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(mark).toHaveBeenCalledOnce();
     expect(play).toHaveBeenCalledOnce();
     expect(mark).toHaveBeenCalledWith(expect.objectContaining({
       completionId: 'foreground-rest',

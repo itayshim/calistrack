@@ -1,0 +1,389 @@
+// Phase 0 audit probes. Run from the repository root using Node 24.
+// PowerShell: Get-Content -Raw docs/audit/evidence/data-probes.cjs.txt | node --input-type=commonjs
+// All storage writes use a fresh Map. No user data or environment files are read.
+// Use the installed TypeScript compiler in-process, with empty Vite service configuration.
+const ts = require('typescript'),
+  fs = require('fs');
+require.extensions['.ts'] = (m, p) =>
+  m._compile(
+    ts.transpileModule(
+      fs.readFileSync(p, 'utf8').replaceAll('import.meta.env', '({DEV:false, PROD:true, TEST:true})'),
+      { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+    ).outputText,
+    p,
+  );
+const db = new Map();
+let blocked = false;
+Object.defineProperty(globalThis, 'localStorage', {
+  value: {
+    getItem: (k) => db.get(k) ?? null,
+    setItem: (k, v) => {
+      if (blocked) throw Error('quota');
+      db.set(k, v);
+    },
+    removeItem: (k) => db.delete(k),
+  },
+});
+globalThis.fetch = () => {
+  throw Error('Unexpected network');
+};
+const { useAppStore: S } = require('./src/store/useAppStore.ts'),
+  g = S.getState;
+const { STORAGE_KEY: k, storageService: svc } = require('./src/services/storage.ts');
+const { createInitialData: seed, beginnerProgram } = require('./src/data/seed.ts');
+const { installExerciseMergeRedirects: install } = require('./src/services/exerciseMerges.ts');
+const { mergeExerciseSources: merge, loadGlobalContent: load } = require('./src/services/globalContent.ts');
+const { personalRecords: prs } = require('./src/utils/stats.ts');
+const { buildProgressExerciseSummaries: summary } = require('./src/utils/progressExercises.ts');
+const { getManagedProgramProgress: progress } = require('./src/features/programs/managedProgramProgress.ts');
+const { getBuiltInManagedPrograms: getDefs } = require('./src/services/managedPrograms.ts');
+const { compileManagedWorkout: compile } = require('./src/features/programs/managedProgram.ts');
+const raw = () => JSON.parse(db.get(k));
+const { exercises: ex } = seed();
+const push = ex.find((r) => r.id === 'builtin-push-up');
+const row = (e, reps, id = e) => ({
+  id,
+  exerciseId: e,
+  measurementType: 'reps',
+  skipped: false,
+  sets: [{ id: 'set' + id, setNumber: 1, reps, completed: true }],
+});
+const history = (...rows) => ({
+  id: 's',
+  workoutName: 'Unit',
+  startedAt: '2026-01-01',
+  completedAt: '2026-01-01',
+  status: 'completed',
+  currentExerciseIndex: 0,
+  exercises: rows,
+});
+const ss = history(row(push.id, 5)),
+  initial = { ...seed(), workoutSessions: [ss] };
+const init = () => {
+  blocked = false;
+  db.clear();
+  install([]);
+  S.setState(seed());
+};
+const log = (id, data) => console.log(id, JSON.stringify(data));
+
+(async () => {
+  // DAT-01 to DAT-02. Replay the startup actions with an empty redirect map.
+  init();
+  db.set(k, JSON.stringify({ ...initial, schemaVersion: 16 }));
+  g().hydrate();
+  g().applyExerciseMergeRedirects();
+  log('DAT-01', { version: raw().schemaVersion, history: raw().workoutSessions.length });
+  init();
+  db.set(k, JSON.stringify(initial));
+  g().hydrate();
+  log('DAT-02a', { pre: g().schemaVersion });
+  g().applyExerciseMergeRedirects();
+  log('DAT-02b', { version: raw().schemaVersion, history: raw().workoutSessions.length });
+  // DAT-03. Model two independent snapshots sharing one origin.
+  init();
+  g().persist();
+  const tabB = svc.loadAppData();
+  g().startWorkout(beginnerProgram.workouts[0]);
+  g().completeSet(0, 5);
+  g().finishWorkout('local');
+  const a = raw().workoutSessions.length;
+  S.setState(tabB);
+  g().setSettings({ ...tabB.settings, theme: 'light' });
+  log('DAT-03', { a, b: raw().workoutSessions.length });
+  // DAT-04. Fail the storage write at finish and compare store/disk.
+  init();
+  g().startWorkout(beginnerProgram.workouts[0]);
+  g().completeSet(0, 5);
+  blocked = true;
+  try {
+    g().finishWorkout('saved?');
+  } catch (err) {
+    log('DAT-04', {
+      memoryHistory: g().workoutSessions.length,
+      toast: g().toast,
+      persistedHistory: raw().workoutSessions.length,
+      active: Boolean(raw().activeWorkout),
+      error: err.message,
+    });
+  }
+  // DAT-05. Exercise backup round-trip with a repeated session ID.
+  init();
+  const dup = svc.importData(JSON.stringify({ ...initial, workoutSessions: [ss, ss] }));
+  g().importData(dup);
+  const before = g().workoutSessions.length;
+  g().deleteSession('s');
+  log('DAT-05', { before, after: g().workoutSessions.length });
+  // DAT-06. Apply a custom edit between request start and response installation.
+  init();
+  const custom = { ...push, id: 'custom', isCustom: true, stableKey: undefined, source: 'personal' };
+  const prev = load(g().exercises);
+  g().addExercise(custom);
+  g().setSharedExercises((await prev).exercises);
+  const has = (x) => x.exercises.some((y) => y.id === custom.id);
+  const preSave = has(raw());
+  g().setSettings({ ...g().settings, theme: 'light' });
+  log('DAT-06', { preSave, postSave: has(raw()) });
+  // DAT-07. No server writes. Use a synthetic redirect with two real local keys.
+  init();
+  const src = ex.find((r) => r.stableKey === 'negative-handstand-push-up'),
+    dest = ex.find((r) => r.stableKey === 'handstand-push-up-negative');
+  const red = {
+    id: 'merge',
+    sourceExerciseId: 'u1',
+    sourceStableKey: src.stableKey,
+    sourceRuntimeId: src.id,
+    targetExerciseId: 'u2',
+    targetStableKey: dest.stableKey,
+    targetRuntimeId: dest.id,
+    status: 'active',
+  };
+  S.setState({ workoutSessions: [history(row(src.id, 5))] });
+  install([red]);
+  g().applyExerciseMergeRedirects();
+  const filtered = g().exercises.some((e) => e.id === src.id);
+  g().setSharedExercises(merge([], g().exercises));
+  const nextId = g().workoutSessions[0].exercises[0].exerciseId;
+  log('DAT-07', {
+    nextId,
+    exactLookup: g().exercises.some((e) => e.id === nextId),
+    sourceAfterRedirect: filtered,
+    sourceAfterMerge: g().exercises.some((e) => e.id === src.id),
+    records: prs(g().workoutSessions, g().exercises).map((r) => r.exerciseId),
+  });
+  // DAT-08. Compare metrics, then simulate a custom exercise unit edit.
+  init();
+  const two = history(row(push.id, 5, 'x'), row(push.id, 12, 'y'));
+  const pr = prs([two], [push])[0];
+  const mixed = { ...custom, measurementType: 'duration' };
+  const old = history(row(custom.id, 30));
+  log('DAT-08', {
+    pr: pr.bestSet,
+    sum: pr.bestTotal,
+    summary: summary([push], [two])[0].personalBest,
+    oldReps: 30,
+    as: prs([old], [mixed])[0].measurementType,
+  });
+  // DAT-09. Delete a custom exercise referenced only by a goal.
+  init();
+  g().addExercise(custom);
+  g().addGoal({
+    id: 'g',
+    exerciseId: custom.id,
+    title: 'Goal',
+    type: 'exercise-reps',
+    targetValue: 10,
+    createdAt: 'now',
+  });
+  g().deleteExercise(custom.id);
+  log('DAT-09', { remainingGoals: g().goals.length, remainingExercise: has(g()) });
+  // DAT-10 to DAT-11. Supply session data through the real store and inspect credit.
+  const d = getDefs()[0].definition;
+  const enroll = {
+    id: 'enrollment',
+    programKey: d.key,
+    programVersion: d.version,
+    startDate: '2026-01-01',
+    currentWeekKey: 'week-1',
+    completedWorkoutKeys: [],
+    successfulWorkoutKeys: [],
+    skippedWorkoutKeys: [],
+    preferredWeekdays: [],
+    status: 'active',
+    detached: false,
+  };
+  const setup = () => {
+    init();
+    S.setState({ managedProgramEnrollments: [progress(d, enroll, []).enrollment] });
+  };
+  setup();
+  const plan = compile(
+    d,
+    'week-1',
+    'day-a',
+    ex,
+    'enrollment',
+    'en',
+    g().managedProgramEnrollments[0].currentStageAttemptId,
+  );
+  g().startWorkout(plan);
+  for (const [i, x] of plan.exercises.entries()) {
+    for (let n = 0; n < x.targetSets; n++) {
+      g().completeSet(i, x.targetMin);
+      g().skipTimer();
+    }
+  }
+  g().finishWorkout('');
+  const saved = g().workoutSessions[0],
+    assessed = g().managedProgramEnrollments[0].successfulWorkoutKeys;
+  g().deleteSession(saved.id);
+  log('DAT-10', {
+    assessed,
+    afterDelete: g().workoutSessions.length,
+    performance: progress(d, g().managedProgramEnrollments[0], g().workoutSessions).workoutPerformance[
+      'week-1:day-a'
+    ],
+  });
+  setup();
+  const v2 = { ...d, version: 2 };
+  g().startWorkout(
+    compile(
+      v2,
+      'week-1',
+      'day-a',
+      ex,
+      'enrollment',
+      'en',
+      g().managedProgramEnrollments[0].currentStageAttemptId,
+    ),
+  );
+  for (const [i, x] of plan.exercises.entries()) {
+    for (let n = 0; n < x.targetSets; n++) {
+      g().completeSet(i, x.targetMin);
+      g().skipTimer();
+    }
+  }
+  g().finishWorkout('');
+  const [current] = g().managedProgramEnrollments;
+  log('DAT-11', {
+    version: current.programVersion,
+    session: g().workoutSessions[0].managedProgramLink.version,
+    afterFinish: current.completedWorkoutKeys,
+    replay: progress(v2, enroll, g().workoutSessions).completedWorkoutKeys,
+  });
+  // DAT-12. Reload a first assessment while its published custom skill is unavailable.
+  init();
+  const registry = require('./src/features/skills/registry.ts');
+  const def = { ...registry.builtInSkillRegistry[0], key: 'local-test-skill' };
+  registry.installManagedSkillRecords([
+    { definition: def, stableKey: def.key, source: 'admin-created', status: 'published' },
+  ]);
+  const assessment = registry.createRegisteredSkillAssessment(def.key, def.levels[0].key, ex);
+  g().startWorkout(assessment);
+  g().completeSet(0, assessment.exercises[0].targetMin);
+  registry.installManagedSkillRecords([]);
+  g().hydrate();
+  try {
+    g().finishWorkout('', 3, 3, 'good');
+  } catch (err) {
+    log('DAT-12', {
+      name: err.message,
+      active: Boolean(g().activeWorkout),
+      history: g().workoutSessions.length,
+    });
+  }
+  // DAT-13. Restore without a separate published-content cache.
+  init();
+  const globalExercise = {
+    ...push,
+    id: 'builtin-synthetic-move',
+    stableKey: 'synthetic-move',
+    canonicalExerciseId: 'test-global-id',
+    source: 'global',
+    nameEn: 'Synthetic move',
+    nameHe: 'Synthetic move',
+    isCustom: false,
+  };
+  const restored = svc.importData(
+    svc.exportData({
+      ...seed(),
+      exercises: [...ex, globalExercise],
+      workoutSessions: [history(row(globalExercise.id, 6))],
+    }),
+  );
+  log('DAT-13', {
+    restoredGlobal: restored.exercises.some((e) => e.id === globalExercise.id),
+    restoredSets: restored.workoutSessions[0].exercises[0].sets.length,
+    summaryRows: summary(restored.exercises, restored.workoutSessions).length,
+  });
+  // DAT-14. Check only the local key. Delivery and backend state are outside this harness.
+  init();
+  db.set('calistrack.push.device-token', 'fake-test-id');
+  g().setSettings({ ...g().settings, backgroundTimerNotifications: true });
+  g().reset();
+  log('DAT-14', {
+    hasToken: db.has('calistrack.push.device-token'),
+    appDataCleared: !db.has(k),
+    enabled: g().settings.backgroundTimerNotifications,
+  });
+  init();
+  // Median wall time after two warm-ups. Includes JSON work, excludes browser storage I/O.
+  const makeHistory = (count) =>
+    Array.from({ length: count }, (_, n) => {
+      const when = new Date(Date.UTC(2026, 11, 1) - n * 86400000).toISOString();
+      const template = beginnerProgram.workouts[n % 3];
+      return {
+        id: crypto.randomUUID(),
+        workoutName: template.name,
+        workoutTemplateId: template.id,
+        programId: template.programId,
+        startedAt: when,
+        completedAt: new Date(Date.parse(when) + 2400000).toISOString(),
+        status: 'completed',
+        currentExerciseIndex: 5,
+        exercises: template.exercises.map((target) => ({
+          id: crypto.randomUUID(),
+          exerciseId: target.exerciseId,
+          target: { ...target, targetSets: 3 },
+          workoutExerciseId: target.id,
+          measurementType: target.measurementType,
+          skipped: false,
+          sets: [1, 2, 3].map((setNumber) => ({
+            id: crypto.randomUUID(),
+            setNumber,
+            completed: true,
+            completedAt: when,
+            ...(target.measurementType === 'duration' ? { durationSeconds: 30 } : { reps: 10 }),
+          })),
+        })),
+      };
+    });
+  const measure = (f) => {
+    f();
+    f();
+    const samples = [];
+    for (let n = 0; n < 7; n++) {
+      const start = performance.now();
+      f();
+      samples.push(performance.now() - start);
+    }
+    return +samples.sort((a, b) => a - b)[3].toFixed(2);
+  };
+  for (const n of [0, 100, 500, 1000]) {
+    const data = { ...seed(), workoutSessions: makeHistory(n) };
+    const save = measure(() => svc.saveAppData(data));
+    const hydrate = measure(() => svc.loadAppData());
+    log('storage-scale', {
+      sessions: n,
+      rawUtf8Bytes: Buffer.byteLength(JSON.stringify(data), 'utf8'),
+      saveMs: save,
+      hydrateMs: hydrate,
+    });
+  }
+  // ENG-03. Start a plank countdown, replace the exercise, then simulate its deadline.
+  init();
+  const hold = beginnerProgram.workouts[0].exercises.find((x) => x.exerciseId === 'builtin-plank');
+  const other = ex.find((x) => x.id === 'builtin-side-plank');
+  g().startWorkout({ ...beginnerProgram.workouts[0], exercises: [{ ...hold, order: 0 }] });
+  const original = g().activeWorkout.exercises[0];
+  g().startExerciseCountdown(original.id, 30);
+  const running = g().exerciseStopwatch;
+  g().replaceActiveExercise(0, other.id, { keepCompleted: false });
+  const realNow = Date.now;
+  Date.now = () => running.endsAt + 1;
+  try {
+    if (g().completeExerciseCountdown(running.id)) {
+      const timer = g().exerciseStopwatch;
+      const index = g().activeWorkout.exercises.findIndex((item) => item.id === timer.sessionExerciseId);
+      if (index >= 0) g().completeSet(index, { durationSeconds: timer.targetSeconds });
+    }
+  } finally {
+    Date.now = realNow;
+  }
+  const after = g().activeWorkout.exercises[0];
+  log('ENG-03', {
+    original: original.exerciseId,
+    current: after.exerciseId,
+    seconds: after.sets[0]?.durationSeconds,
+  });
+})();

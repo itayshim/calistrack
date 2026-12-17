@@ -1,0 +1,16 @@
+const ts=require("typescript"),fs=require('fs'),path=require("path").posix
+const all=fs.readdirSync('src',{recursive:true}).map(x=>'src/'+x.replaceAll('\\','/')).filter(x=>/\.tsx?$/.test(x)), files=all.filter(x=>!x.includes('.test.')&&!x.includes('/test/')&&!x.endsWith('d.ts'))
+const graph={},stats=[],eager={}
+for(const file of files){const s=fs.readFileSync(file,'utf8'), d=ts.createSourceFile(file,s,99,true);let casts=0;graph[file]=[];eager[file]=[]
+ function visit(n){if(ts.isAsExpression(n))casts++
+ let link=(ts.isImportDeclaration(n)&&!n.importClause?.isTypeOnly||ts.isExportDeclaration(n)&&!n.isTypeOnly)?n.moduleSpecifier:ts.isCallExpression(n)&&n.expression.kind===ts.SyntaxKind.ImportKeyword?n.arguments[0]:undefined
+ if(link?.text?.startsWith('.')){let rel=path.join(path.dirname(file),link.text),f=files.find(a=>[rel+'.ts',rel+'.tsx',rel+'/index.ts'].includes(a));if(f){graph[file].push(f);if(!ts.isCallExpression(n))eager[file].push(f)}}
+ ts.forEachChild(n,visit)}visit(d)
+ stats.push({file,lines:s.trimEnd().split('\n').length,casts,whole:(s.match(/useAppStore\(\)/g)||[]).length})}
+function reach(a,g){const set=new Set();function v(x){if(!set.has(x)){set.add(x);for(const z of g[x])v(z)}}v(a);return set}
+const root=reach('src/main.tsx',graph);let cycles=new Set()
+for(const f of files){let cycle=[...reach(f,eager)].filter(z=>reach(z,eager).has(f));if(cycle.length>1)cycles.add(cycle.sort().join(' '))}
+console.log({all:all.length,files:files.length,root:root.size,unreachable:files.filter(x=>!root.has(x)),cycles:[...cycles],sum:stats.reduce((a,b)=>a+b.lines,0),casts:stats.reduce((a,b)=>a+b.casts,0),whole:stats.reduce((a,b)=>a+b.whole,0),largest:stats.sort((a,b)=>b.lines-a.lines).slice(0,10)})
+for(const [a,b] of [['b7f36b','f8fafc'],['94a3b8','f8fafc'],['64748b','111619'],['64748b','080b0d'],['b7f36b','080b0d']]){let lum=h=>h.match(/../g).map(x=>parseInt(x,16)/255).reduce((s,v,i)=>s+[.2126,.7152,.0722][i]*(v<.04045?v/12.92:((v+.055)/1.055)**2.4),0);console.log(a,b,(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05))}
+
+

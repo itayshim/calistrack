@@ -1,0 +1,20 @@
+DAT-01 {"version":14,"history":0}
+DAT-02a {"pre":15}
+DAT-02b {"version":14,"history":1}
+DAT-03 {"a":1,"b":0}
+DAT-04 {"memoryHistory":1,"toast":"Workout completed.","persistedHistory":0,"active":true,"error":"Unable to save data in this browser"}
+DAT-05 {"before":2,"after":0}
+DAT-06 {"preSave":true,"postSave":false}
+DAT-07 {"nextId":"handstand-push-up-negative","exactLookup":false,"sourceAfterRedirect":false,"sourceAfterMerge":true,"records":["builtin-negative-handstand-push-up"]}
+DAT-08 {"pr":5,"sum":5,"summary":12,"oldReps":30,"as":"duration"}
+DAT-09 {"remainingGoals":1,"remainingExercise":false}
+DAT-10 {"assessed":["week-1:day-a"],"afterDelete":0,"performance":"met"}
+DAT-11 {"version":1,"session":2,"afterFinish":["week-1:day-a"],"replay":[]}
+DAT-12 {"name":"Unknown skill: local-test-skill","active":true,"history":0}
+DAT-13 {"restoredGlobal":false,"restoredSets":1,"summaryRows":0}
+DAT-14 {"hasToken":true,"appDataCleared":true,"enabled":false}
+storage-scale {"sessions":0,"rawUtf8Bytes":234842,"saveMs":0.31,"hydrateMs":0.35}
+storage-scale {"sessions":100,"rawUtf8Bytes":709329,"saveMs":1.3,"hydrateMs":7.29}
+storage-scale {"sessions":500,"rawUtf8Bytes":2607133,"saveMs":5.21,"hydrateMs":34.58}
+storage-scale {"sessions":1000,"rawUtf8Bytes":4979529,"saveMs":10.68,"hydrateMs":67.18}
+ENG-03 {"original":"builtin-plank","current":"builtin-side-plank","seconds":30}

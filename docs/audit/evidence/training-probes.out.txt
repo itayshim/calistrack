@@ -1,0 +1,36 @@
+Exercise count 166
+beginner-foundation-12-week {"requiredPerStage":[3,3,3,3,3,3,3,3,3,3,3,3],"days":36,"entries":240,"perSide":60,"carriedSides":0,"rules":240,"carriedRules":0,"milestones":10,"prescribedSetsPerStage":[60,60,60,60,60,60,60,60,61,61,61,61]}
+beginner-calisthenics-12-week {"requiredPerStage":[3,3,3,3,4,4,4,4,4,4,4,4],"days":48,"entries":288,"perSide":84,"carriedSides":0,"rules":0,"carriedRules":0,"milestones":0,"prescribedSetsPerStage":[54,54,54,54,78,78,78,78,76,76,76,76]}
+front-lever levels 6 errors 0 warnings 0
+handstand-push-up levels 5 errors 0 warnings 0
+handstand levels 5 errors 0 warnings 4
+TRN-01 prerequisite workout success true
+TRN-01 assessment result {"sets":0,"success":true,"mastered":["tuck"],"unlocked":["tuck","advanced-tuck"]}
+TRN-01 swapped then skipped australian-row status met
+TRN-03 after normalizing repeat {"state":"up_next","currentCompleted":[],"skipBlockedByPageGuard":true}
+One required partial, no success {"recommendation":"advance","reason":"mostly_met","metCount":0,"partialCount":1,"skippedCount":0,"unknownCount":0,"assessedCount":1}
+Minimums only met
+Minimums and one low extra partial
+Zero sets, weekly completed 1
+Three skips regress
+Weighted total for 1 and 8 reps per set [ 20, 20 ]
+Pass 20s, fail 25s, selected bestAssessment.passed false
+Replacement suggestions for Pike Push-Up primary-progression-strength Arm Circles, Cat-Cow, Shoulder Circles, Jumping Jacks, Wall Wrist Lean
+Generic English instructions 141 Unique Hebrew instruction arrays 1 Exercises with equipment 0 Hebrew names with English fallback 109
+Catalog harder relationship for push-up scapular-push-up
+Weekly goal 0 and no history, streak 260
+Reps 0 plus 10kg, best added weight 10
+Unused progression helper, two one-set exposures without reported RIR for 3x15-20 ready
+Modified skill workout detached qualified true
+Single required workout shape validates true
+TRN-03 after clicking Repeat Week 1 and Skip up_next
+Status after clicking Finish Program completed Finish Program still offered true
+Clearing weekly target then saving 0
+Added workout day then saved, exercise count 0
+Empty workout Cannot read properties of undefined (reading 'exerciseId')
+Workout-only replacement fields [ '4', '13', '17' ]
+Workout-only replacement actual [ 3, 20, 30 ]
+Timed replacement plank to hollow-body-hold automatically recorded 30 seconds
+TRN-01 assessment UI (no technique interaction, blank sets) true [ 'tuck', 'advanced-tuck' ]
+The result of getSnapshot should be cached to avoid an infinite loop
+Skill history page error: Maximum update depth exceeded. This can happen when a component repeatedly calls setState inside componentWillUpdate or componentDidUpdate. React limits the number of nested updates to prevent infinite loops.

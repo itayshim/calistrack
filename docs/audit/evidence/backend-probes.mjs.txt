@@ -1,0 +1,107 @@
+// Run from repository root in Node ESM mode using standard input.
+import ts from 'typescript';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const environment = {
+  VITE_SUPABASE_URL: 'https://example.invalid',
+  VITE_SUPABASE_ANON_KEY: 'fixture',
+  VITE_WEB_PUSH_PUBLIC_KEY: 'DA==',
+  PROD: false, TEST: true
+};
+function service(name, dependencies, globals = {}) {
+  const source = readFileSync('src/services/' + name + '.ts', 'utf8')
+    .replaceAll('import.meta.env', 'environment');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+  const exports = {};
+  runInNewContext(js, {
+    environment, exports, require: key => dependencies[key] ?? {}, ...globals
+  });
+  return exports;
+}
+
+const values = new Map();
+const sessionStorage = {
+  getItem: key => values.get(key),
+  setItem: (key, value) => values.set(key, value),
+  removeItem: key => values.delete(key)
+};
+let releaseRefresh;
+let serial = 0;
+const authReply = () => Response.json({
+  access_token: 'synthetic-' + (++serial), refresh_token: 'fixture-' + serial,
+  expires_in: 3600, user: { id: 'synthetic-tester' }
+});
+async function simulatedFetch(url) {
+  if (!url.startsWith('https://example.invalid/')) throw Error('Unexpected destination');
+  if (url.includes('/profiles?')) return Response.json([{ role: 'admin' }]);
+  if (url.includes('grant_type=password')) return authReply();
+  if (url.includes('grant_type=refresh_token')) {
+    return new Promise(resolve => { releaseRefresh = () => resolve(authReply()); });
+  }
+  throw Error('Unexpected route');
+}
+const client = service('supabase', {}, {
+  sessionStorage, AbortController, fetch: simulatedFetch
+});
+const events = [];
+client.onAdminAuthStateChange(event => events.push(event));
+await client.signInAdmin('test@example.invalid', 'fixture');
+const pending = client.refreshAdminSession();
+client.signOutAdmin();
+const emptyAfterLogout = client.getAdminSession() === null;
+releaseRefresh();
+await pending;
+console.log('SEC-05', { emptyAfterLogout, restored: !!client.getAdminSession(), events });
+
+const programs = service('managedPrograms', {
+  '../features/programs/beginnerCalisthenics12Week': {
+    beginnerCalisthenics12Week: { key: 'builtin-a' }
+  },
+  '../features/programs/beginnerFoundation12Week': {
+    beginnerFoundation12Week: { key: 'builtin-b' }
+  },
+  './supabase': {
+    ...client,
+    supabaseRequest: async () => [{
+      stable_key: 'test-content', id: 'demo', source: 'admin-created',
+      status: 'published', draft_version: 2, published_version: 1,
+      managed_program_versions: [
+        { definition: { key: 'test-content', nameEn: 'Released' }, version: 1, lifecycle: 'published' },
+        { definition: { key: 'test-content', nameEn: 'Draft' }, version: 2, lifecycle: 'draft' }
+      ]
+    }]
+  }
+});
+programs.installManagedPrograms(await programs.loadAdminManagedPrograms(), []);
+const row = programs.getManagedProgram('test-content');
+console.log('SEC-09', { publishedVersion: row?.publishedVersion, name: row?.definition.nameEn });
+
+const actions = [];
+const subscription = {
+  unsubscribe: async () => false,
+  toJSON: () => ({ endpoint: 'https://example.invalid', keys: { auth: 'fake', p256dh: 'fake' } }),
+  options: { applicationServerKey: Uint8Array.of(12) }
+};
+const registration = { pushManager: { getSubscription: async () => subscription } };
+const push = service('backgroundNotifications', {
+  './supabase': {
+    supabaseConfigured: true,
+    supabasePublicFunctionRequest: async (name, body) => {
+      actions.push(body.action);
+      if (body.action === 'status') return { registered: false };
+      if (['disable', 'register'].includes(body.action)) return { ok: true };
+      throw Error('Unexpected action');
+    }
+  }
+}, {
+  window: { PushManager: true, Notification: true },
+  Notification: { permission: 'granted' },
+  navigator: { serviceWorker: { ready: Promise.resolve(registration) } },
+  localStorage: { getItem: () => 'fixture' }, atob, Uint8Array
+}).backgroundNotificationService;
+const disabled = await push.disable();
+const resumed = await push.reconcile();
+console.log('SEC-11', { disabled: disabled.status, resumed: resumed.status, actions });

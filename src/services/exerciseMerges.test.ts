@@ -1,3 +1,4 @@
+import '../test/configuredProvider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialData } from '../data/seed';
 import { builtInExercises } from '../data/exercises';
@@ -91,14 +92,13 @@ describe('exercise merge canonical redirects', () => {
 
 describe('merge service contract', () => {
   it('does not mutate during a dry-run RPC', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ safe: true, blocking: [], warnings: [], source: {}, target: {}, sourceMedia: [], targetMedia: [], counts: {}, visual: { policy: 'target_wins' }, policies: {} }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ safe: true, blocking: [], warnings: [], source: {}, target: {}, sourceMedia: [], targetMedia: [], counts: {}, visual: { policy: 'target_wins' }, policies: {} }));
     sessionStorage.setItem('calistrack.admin.session', JSON.stringify({ accessToken: 'token', refreshToken: 'refresh', expiresAt: Date.now() + 10000, userId: 'admin' }));
     const { previewExerciseMerge } = await import('./exerciseMerges');
     await previewExerciseMerge('source-uuid', 'target-uuid');
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(JSON.parse(String(init.body))).toEqual({ p_source_id: 'source-uuid', p_target_id: 'target-uuid' });
     expect(String(fetchMock.mock.calls[0][0])).toContain('/rpc/exercise_merge_preview');
-    vi.unstubAllGlobals();
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

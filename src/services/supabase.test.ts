@@ -1,3 +1,4 @@
+import '../test/configuredProvider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { signInAdmin, supabaseFunctionRequest } from './supabase';
 
@@ -40,11 +41,7 @@ describe('Supabase administrator authentication', () => {
 
 describe('Edge Function invocation headers', () => {
   it('does not leak REST-only Prefer or unexplained pcret headers', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ results: [] }), { status: 200 }),
-    );
-    fetchMock.mockClear();
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ results: [] }));
     await supabaseFunctionRequest('youtube-suggestions', { query: 'pull-up' }, 'token');
     const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
     expect(headers.Prefer).toBeUndefined();
